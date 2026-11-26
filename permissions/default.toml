@@ -1,0 +1,12 @@
+[default]
+description = "Default permissions for tauri-plugin-hub (device identity, hub heartbeat, licensing, and local state)."
+permissions = [
+    "allow-bootstrap",
+    "allow-get-workstation-id",
+    "allow-send-heartbeat",
+    "allow-get-state",
+    "allow-activate-license",
+    "allow-deactivate-license",
+    "allow-set-local-block",
+    "allow-clear-cache",
+]

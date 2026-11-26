@@ -1,0 +1,6 @@
+/target/
+guest-js/node_modules/
+guest-js/dist/
+*.log
+.DS_Store
+Thumbs.db

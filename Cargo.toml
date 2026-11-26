@@ -1,0 +1,23 @@
+[package]
+name = "tauri-plugin-hub"
+version = "0.1.0"
+edition = "2021"
+description = "Modular Tauri v2 plugin for Hub heartbeat, device blocking, licensing, and unified update management."
+license = "MIT"
+links = "tauri-plugin-hub"
+
+[dependencies]
+tauri = { version = "2" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+tokio = { version = "1", features = ["time", "sync"] }
+chrono = { version = "0.4", features = ["serde"] }
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full", "test-util"] }
