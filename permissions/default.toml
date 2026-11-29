@@ -7,6 +7,4 @@ permissions = [
     "allow-get-state",
     "allow-activate-license",
     "allow-deactivate-license",
-    "allow-set-local-block",
-    "allow-clear-cache",
 ]

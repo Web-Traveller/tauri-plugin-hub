@@ -36,7 +36,19 @@ export const HubProvider: React.FC<HubProviderProps> = ({
   updaterConfig,
   children,
 }) => {
-  const client = useMemo(() => new HubClient(config), []);
+  const onEventRef = React.useRef(config.onEvent);
+  const updaterOnEventRef = React.useRef(updaterConfig?.onEvent ?? config.onEvent);
+  onEventRef.current = config.onEvent;
+  updaterOnEventRef.current = updaterConfig?.onEvent ?? config.onEvent;
+
+  const client = useMemo(
+    () =>
+      new HubClient({
+        ...config,
+        onEvent: (ev) => onEventRef.current?.(ev),
+      }),
+    [],
+  );
   const updater = useMemo(
     () =>
       new HubUpdaterManager({
@@ -45,7 +57,7 @@ export const HubProvider: React.FC<HubProviderProps> = ({
         initialDelayMs: updaterConfig?.initialDelayMs,
         periodicIntervalMs: updaterConfig?.periodicIntervalMs,
         closeInstallTimeoutMs: updaterConfig?.closeInstallTimeoutMs,
-        onEvent: updaterConfig?.onEvent ?? config.onEvent,
+        onEvent: (ev) => updaterOnEventRef.current?.(ev),
       }),
     [],
   );

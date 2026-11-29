@@ -18,7 +18,11 @@ pub enum HubTransport {
         extra_headers: HashMap<String, String>,
     },
 
-    /// Direct Neon SQL-over-HTTP adapter (for drop-in compatibility with existing Neon setups).
+    /// Direct Neon SQL-over-HTTP adapter.
+    /// Deprecated: embedding database connection strings in client binaries is insecure.
+    #[deprecated(
+        note = "Avoid embedding database connection strings in client binaries; migrate to HubTransport::Rest."
+    )]
     NeonSql {
         endpoint: String,
         connection_string: String,
@@ -62,12 +66,24 @@ pub struct HubConfig {
     /// Current application version (defaults to Cargo/Tauri package version if empty).
     #[serde(default)]
     pub app_version: String,
+    /// Release channel (e.g. `"stable"`, `"beta"`, `"canary"`).
+    #[serde(default = "default_channel")]
+    pub channel: String,
     /// Optional Hub transport. If `None`, plugin runs in offline/local-only mode.
     #[serde(default)]
     pub transport: Option<HubTransport>,
     /// Whether licensing commands/state are enabled for this app.
     #[serde(default)]
     pub licensing_enabled: bool,
+    /// When `true` (and `licensing_enabled` is `true`), expired licenses block app access.
+    #[serde(default)]
+    pub require_active_license: bool,
+    /// Optional base64-encoded Ed25519 public key used to verify signed license payloads.
+    #[serde(default)]
+    pub signing_public_key: Option<String>,
+    /// Allow plain `http://` URLs for `HubTransport::Rest` (defaults to `true` in debug, `false` in release).
+    #[serde(default = "default_allow_insecure_http")]
+    pub allow_insecure_http: bool,
     /// Request timeout in seconds (default: 8s).
     #[serde(default = "default_timeout_secs")]
     pub request_timeout_secs: u64,
@@ -77,6 +93,14 @@ pub struct HubConfig {
     /// Offline & clock-tampering policy.
     #[serde(default)]
     pub offline_policy: OfflinePolicy,
+}
+
+fn default_channel() -> String {
+    "stable".to_string()
+}
+
+fn default_allow_insecure_http() -> bool {
+    cfg!(debug_assertions)
 }
 
 fn default_timeout_secs() -> u64 {
@@ -94,8 +118,12 @@ impl HubConfig {
             app_id: app_id.into(),
             app_name: app_name.into(),
             app_version: String::new(),
+            channel: default_channel(),
             transport: None,
             licensing_enabled: false,
+            require_active_license: false,
+            signing_public_key: None,
+            allow_insecure_http: default_allow_insecure_http(),
             request_timeout_secs: default_timeout_secs(),
             max_retries: default_max_retries(),
             offline_policy: OfflinePolicy::default(),
@@ -107,6 +135,11 @@ impl HubConfig {
         self
     }
 
+    pub fn with_channel(mut self, channel: impl Into<String>) -> Self {
+        self.channel = channel.into();
+        self
+    }
+
     pub fn with_transport(mut self, transport: HubTransport) -> Self {
         self.transport = Some(transport);
         self
@@ -114,6 +147,21 @@ impl HubConfig {
 
     pub fn with_licensing(mut self, enabled: bool) -> Self {
         self.licensing_enabled = enabled;
+        self
+    }
+
+    pub fn with_require_active_license(mut self, required: bool) -> Self {
+        self.require_active_license = required;
+        self
+    }
+
+    pub fn with_signing_public_key(mut self, public_key_b64: impl Into<String>) -> Self {
+        self.signing_public_key = Some(public_key_b64.into());
+        self
+    }
+
+    pub fn with_allow_insecure_http(mut self, allow: bool) -> Self {
+        self.allow_insecure_http = allow;
         self
     }
 

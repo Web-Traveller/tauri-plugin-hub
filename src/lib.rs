@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod config;
+pub mod crypto;
 pub mod device;
 pub mod error;
 pub mod hub_client;
@@ -8,6 +9,7 @@ pub mod storage;
 
 use crate::config::HubConfig;
 use crate::device::get_or_create_workstation_id;
+use crate::hub_client::build_http_client;
 use crate::storage::{HubStorage, PersistedHubState};
 use std::sync::Mutex;
 use tauri::{
@@ -23,6 +25,7 @@ pub use storage::{Announcement, LicenseInfo, LicenseStatus};
 pub struct HubRuntimeState {
     pub config: HubConfig,
     pub storage: HubStorage,
+    pub http_client: reqwest::Client,
     pub state: Mutex<PersistedHubState>,
 }
 
@@ -56,9 +59,12 @@ pub fn init<R: Runtime>(mut config: HubConfig) -> TauriPlugin<R> {
                 storage.save_state(&persisted)?;
             }
 
+            let http_client = build_http_client(config.request_timeout_secs)?;
+
             app.manage(HubRuntimeState {
                 config: config.clone(),
                 storage,
+                http_client,
                 state: Mutex::new(persisted),
             });
 

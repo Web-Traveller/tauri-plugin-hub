@@ -23,6 +23,7 @@ export interface HubSnapshot {
   app_id: string;
   app_name: string;
   app_version: string;
+  channel?: string;
   workstation_id: string;
   allowed: boolean;
   block_reason: string | null;
@@ -32,6 +33,7 @@ export interface HubSnapshot {
   launch_count: number;
   clock_tampered: boolean;
   licensing_enabled: boolean;
+  license_expired?: boolean;
   license: LicenseInfo | null;
   announcement: Announcement | null;
   remote_config: Record<string, unknown>;

@@ -1,7 +1,7 @@
 use crate::device::{compact_os_info, get_or_create_workstation_id};
 use crate::error::{PluginError, PluginResult};
 use crate::hub_client::{self, HeartbeatRequest, LicenseActionRequest};
-use crate::license::evaluate_local_policy;
+use crate::license::{evaluate_local_policy, is_license_expired, validate_license_for_app};
 use crate::storage::{Announcement, LicenseInfo, PersistedHubState};
 use crate::HubRuntimeState;
 use chrono::Utc;
@@ -18,6 +18,7 @@ pub struct HubSnapshot {
     pub app_id: String,
     pub app_name: String,
     pub app_version: String,
+    pub channel: String,
     pub workstation_id: String,
     pub allowed: bool,
     pub block_reason: Option<String>,
@@ -27,6 +28,7 @@ pub struct HubSnapshot {
     pub launch_count: u64,
     pub clock_tampered: bool,
     pub licensing_enabled: bool,
+    pub license_expired: bool,
     pub license: Option<LicenseInfo>,
     pub announcement: Option<Announcement>,
     pub remote_config: HashMap<String, Value>,
@@ -42,10 +44,17 @@ pub struct HeartbeatOptions {
 }
 
 fn build_snapshot(runtime: &HubRuntimeState, persisted: &PersistedHubState) -> HubSnapshot {
+    let now = Utc::now();
+    let license_expired = persisted
+        .license
+        .as_ref()
+        .is_some_and(|l| is_license_expired(l, now));
+
     HubSnapshot {
         app_id: runtime.config.app_id.clone(),
         app_name: runtime.config.app_name.clone(),
         app_version: runtime.config.app_version.clone(),
+        channel: runtime.config.channel.clone(),
         workstation_id: persisted.workstation_id.clone(),
         allowed: persisted.allowed,
         block_reason: persisted.block_reason.clone(),
@@ -55,6 +64,7 @@ fn build_snapshot(runtime: &HubRuntimeState, persisted: &PersistedHubState) -> H
         launch_count: persisted.launch_count,
         clock_tampered: persisted.clock_tampered,
         licensing_enabled: runtime.config.licensing_enabled,
+        license_expired,
         license: persisted.license.clone(),
         announcement: persisted.announcement.clone(),
         remote_config: persisted.remote_config.clone(),
@@ -64,6 +74,21 @@ fn build_snapshot(runtime: &HubRuntimeState, persisted: &PersistedHubState) -> H
 
 fn emit_snapshot<R: Runtime>(app: &AppHandle<R>, snapshot: &HubSnapshot) {
     let _ = app.emit(EVENT_STATE_CHANGED, snapshot);
+}
+
+fn apply_policy(runtime: &HubRuntimeState, guard: &mut PersistedHubState) {
+    let eval = evaluate_local_policy(
+        guard,
+        &runtime.config.offline_policy,
+        Utc::now(),
+        &runtime.config.app_version,
+        runtime.config.licensing_enabled && runtime.config.require_active_license,
+    );
+    if !eval.allowed {
+        guard.allowed = false;
+        guard.block_reason = eval.block_reason;
+        guard.block_code = eval.block_code;
+    }
 }
 
 #[tauri::command]
@@ -76,12 +101,19 @@ pub async fn bootstrap<R: Runtime>(
         if guard.workstation_id.is_empty() {
             guard.workstation_id = get_or_create_workstation_id(&runtime.storage)?;
         }
-        let eval = evaluate_local_policy(&mut guard, &runtime.config.offline_policy, Utc::now());
-        if !eval.allowed {
-            guard.allowed = false;
-            guard.block_reason = eval.block_reason;
-            guard.block_code = eval.block_code;
+        if let Some(ref lic) = guard.license {
+            if validate_license_for_app(
+                &runtime.config.app_id,
+                &guard.workstation_id,
+                lic,
+                runtime.config.signing_public_key.as_deref(),
+            )
+            .is_err()
+            {
+                guard.license = None;
+            }
         }
+        apply_policy(&runtime, &mut guard);
         runtime.storage.save_state(&guard)?;
         build_snapshot(&runtime, &guard)
     };
@@ -127,13 +159,14 @@ pub async fn send_heartbeat<R: Runtime>(
         app_id: runtime.config.app_id.clone(),
         app_name: runtime.config.app_name.clone(),
         app_version: runtime.config.app_version.clone(),
-        workstation_id,
+        channel: runtime.config.channel.clone(),
+        workstation_id: workstation_id.clone(),
         os_info: compact_os_info(opts.os_info.as_deref()),
         license_key,
         metadata: opts.metadata,
     };
 
-    let remote_res = hub_client::send_heartbeat(&runtime.config, &req).await;
+    let remote_res = hub_client::send_heartbeat(&runtime.http_client, &runtime.config, &req).await;
 
     let snapshot = {
         let mut guard = runtime.state.lock().map_err(|_| PluginError::LockPoisoned)?;
@@ -152,7 +185,16 @@ pub async fn send_heartbeat<R: Runtime>(
                     guard.launch_count = count;
                 }
                 if let Some(lic) = remote.license {
-                    guard.license = Some(lic);
+                    if validate_license_for_app(
+                        &runtime.config.app_id,
+                        &workstation_id,
+                        &lic,
+                        runtime.config.signing_public_key.as_deref(),
+                    )
+                    .is_ok()
+                    {
+                        guard.license = Some(lic);
+                    }
                 }
                 guard.announcement = remote.announcement;
                 if !remote.remote_config.is_empty() {
@@ -161,15 +203,11 @@ pub async fn send_heartbeat<R: Runtime>(
                 guard.last_sync_utc = Some(now);
                 guard.last_seen_utc = Some(now);
                 guard.clock_tampered = false;
+                apply_policy(&runtime, &mut guard);
             }
             Ok(None) | Err(_) => {
                 // Offline or transport unconfigured: evaluate local policy without failing app launch
-                let eval = evaluate_local_policy(&mut guard, &runtime.config.offline_policy, now);
-                if !eval.allowed {
-                    guard.allowed = false;
-                    guard.block_reason = eval.block_reason;
-                    guard.block_code = eval.block_code;
-                }
+                apply_policy(&runtime, &mut guard);
             }
         }
 
@@ -206,22 +244,41 @@ pub async fn activate_license<R: Runtime>(
 
     let req = LicenseActionRequest {
         app_id: runtime.config.app_id.clone(),
-        workstation_id,
+        workstation_id: workstation_id.clone(),
         license_key: clean_key,
         os_info: compact_os_info(os_info.as_deref()),
     };
 
-    let resp = hub_client::send_license_action(&runtime.config, "activate", &req).await?;
+    let resp =
+        hub_client::send_license_action(&runtime.http_client, &runtime.config, "activate", &req)
+            .await?;
     if !resp.valid {
         return Err(PluginError::License(
             resp.message.unwrap_or_else(|| "Invalid license key".into()),
         ));
     }
 
+    if let Some(ref lic) = resp.license {
+        validate_license_for_app(
+            &runtime.config.app_id,
+            &workstation_id,
+            lic,
+            runtime.config.signing_public_key.as_deref(),
+        )?;
+    }
+
     let snapshot = {
         let mut guard = runtime.state.lock().map_err(|_| PluginError::LockPoisoned)?;
         guard.license = resp.license;
         guard.last_sync_utc = Some(Utc::now());
+        if guard.block_code.as_deref() == Some("LICENSE_EXPIRED")
+            || guard.block_code.as_deref() == Some("LICENSE_REQUIRED")
+        {
+            guard.allowed = true;
+            guard.block_reason = None;
+            guard.block_code = None;
+        }
+        apply_policy(&runtime, &mut guard);
         runtime.storage.save_state(&guard)?;
         build_snapshot(&runtime, &guard)
     };
@@ -234,6 +291,7 @@ pub async fn activate_license<R: Runtime>(
 pub async fn deactivate_license<R: Runtime>(
     app: AppHandle<R>,
     os_info: Option<String>,
+    force_local: Option<bool>,
     runtime: State<'_, HubRuntimeState>,
 ) -> PluginResult<HubSnapshot> {
     if !runtime.config.licensing_enabled {
@@ -257,11 +315,20 @@ pub async fn deactivate_license<R: Runtime>(
         os_info: compact_os_info(os_info.as_deref()),
     };
 
-    let _ = hub_client::send_license_action(&runtime.config, "deactivate", &req).await?;
+    let server_res =
+        hub_client::send_license_action(&runtime.http_client, &runtime.config, "deactivate", &req)
+            .await;
+
+    if let Err(err) = server_res {
+        if !force_local.unwrap_or(false) {
+            return Err(err);
+        }
+    }
 
     let snapshot = {
         let mut guard = runtime.state.lock().map_err(|_| PluginError::LockPoisoned)?;
         guard.license = None;
+        apply_policy(&runtime, &mut guard);
         runtime.storage.save_state(&guard)?;
         build_snapshot(&runtime, &guard)
     };

@@ -10,8 +10,6 @@ Default permissions for tauri-plugin-hub (device identity, hub heartbeat, licens
 - `allow-get-state`
 - `allow-activate-license`
 - `allow-deactivate-license`
-- `allow-set-local-block`
-- `allow-clear-cache`
 
 ## Permission Table
 
@@ -226,6 +224,19 @@ Enables the set_local_block command without any pre-configured scope.
 <td>
 
 Denies the set_local_block command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`hub:dev-tools`
+
+</td>
+<td>
+
+Optional developer/testing permissions for tauri-plugin-hub (local block simulation and cache reset). Do not enable in production capabilities.
 
 </td>
 </tr>

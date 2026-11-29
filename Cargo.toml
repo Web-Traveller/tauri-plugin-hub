@@ -15,6 +15,10 @@ tokio = { version = "1", features = ["time", "sync"] }
 chrono = { version = "0.4", features = ["serde"] }
 thiserror = "2"
 uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
+hmac = "0.12"
+ed25519-dalek = { version = "2", features = ["std"] }
+base64 = "0.22"
 
 [build-dependencies]
 tauri-plugin = { version = "2", features = ["build"] }

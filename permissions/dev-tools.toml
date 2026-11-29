@@ -1,0 +1,7 @@
+[[set]]
+identifier = "dev-tools"
+description = "Optional developer/testing permissions for tauri-plugin-hub (local block simulation and cache reset). Do not enable in production capabilities."
+permissions = [
+    "allow-set-local-block",
+    "allow-clear-cache",
+]

@@ -391,10 +391,16 @@
           "markdownDescription": "Denies the set_local_block command without any pre-configured scope."
         },
         {
-          "description": "Default permissions for tauri-plugin-hub (device identity, hub heartbeat, licensing, and local state).\n#### This default permission set includes:\n\n- `allow-bootstrap`\n- `allow-get-workstation-id`\n- `allow-send-heartbeat`\n- `allow-get-state`\n- `allow-activate-license`\n- `allow-deactivate-license`\n- `allow-set-local-block`\n- `allow-clear-cache`",
+          "description": "Default permissions for tauri-plugin-hub (device identity, hub heartbeat, licensing, and local state).\n#### This default permission set includes:\n\n- `allow-bootstrap`\n- `allow-get-workstation-id`\n- `allow-send-heartbeat`\n- `allow-get-state`\n- `allow-activate-license`\n- `allow-deactivate-license`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Default permissions for tauri-plugin-hub (device identity, hub heartbeat, licensing, and local state).\n#### This default permission set includes:\n\n- `allow-bootstrap`\n- `allow-get-workstation-id`\n- `allow-send-heartbeat`\n- `allow-get-state`\n- `allow-activate-license`\n- `allow-deactivate-license`\n- `allow-set-local-block`\n- `allow-clear-cache`"
+          "markdownDescription": "Default permissions for tauri-plugin-hub (device identity, hub heartbeat, licensing, and local state).\n#### This default permission set includes:\n\n- `allow-bootstrap`\n- `allow-get-workstation-id`\n- `allow-send-heartbeat`\n- `allow-get-state`\n- `allow-activate-license`\n- `allow-deactivate-license`"
+        },
+        {
+          "description": "Optional developer/testing permissions for tauri-plugin-hub (local block simulation and cache reset). Do not enable in production capabilities.\n#### This permission set includes:\n\n- `allow-set-local-block`\n- `allow-clear-cache`",
+          "type": "string",
+          "const": "dev-tools",
+          "markdownDescription": "Optional developer/testing permissions for tauri-plugin-hub (local block simulation and cache reset). Do not enable in production capabilities.\n#### This permission set includes:\n\n- `allow-set-local-block`\n- `allow-clear-cache`"
         }
       ]
     }

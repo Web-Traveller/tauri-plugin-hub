@@ -55,6 +55,7 @@ export class HubClient {
       app_id: options.appId ?? 'app',
       app_name: options.appName ?? 'Tauri App',
       app_version: options.appVersion ?? '0.1.0',
+      channel: 'stable',
       workstation_id: 'ws-browser-dev',
       allowed: true,
       block_reason: null,
@@ -64,6 +65,7 @@ export class HubClient {
       launch_count: 1,
       clock_tampered: false,
       licensing_enabled: options.licensingEnabled ?? false,
+      license_expired: false,
       license: null,
       announcement: null,
       remote_config: {},
@@ -237,7 +239,7 @@ export class HubClient {
     return snap;
   }
 
-  async deactivateLicense(): Promise<HubSnapshot> {
+  async deactivateLicense(forceLocal = false): Promise<HubSnapshot> {
     if (!isTauriEnv()) {
       const next: HubSnapshot = { ...this.snapshot, license: null };
       this.updateSnapshot(next);
@@ -247,10 +249,19 @@ export class HubClient {
 
     const snap = await invoke<HubSnapshot>(`${PLUGIN_PREFIX}deactivate_license`, {
       osInfo: getBrowserOsInfo(),
+      forceLocal,
     });
     this.updateSnapshot(snap);
     this.emitEvent({ type: 'license_updated', message: 'License deactivated' });
     return snap;
+  }
+
+  hasFeature(feature: string): boolean {
+    const lic = this.snapshot.license;
+    if (!lic || (lic.status !== 'active' && lic.status !== 'trial')) {
+      return false;
+    }
+    return lic.features.includes('*') || lic.features.includes(feature);
   }
 
   async setLocalBlock(blocked: boolean, reason?: string): Promise<HubSnapshot> {
