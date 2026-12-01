@@ -371,7 +371,7 @@ export class HubUpdaterManager {
         status: 'up_to_date',
         isChecking: false,
         availableVersion: null,
-        statusMessage: `You are on the latest version (v${this.options.appVersion}).`,
+        statusMessage: 'You are on the latest version.',
       });
       return false;
     } catch (err) {
