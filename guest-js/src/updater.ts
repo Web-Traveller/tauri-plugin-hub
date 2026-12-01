@@ -1,7 +1,7 @@
 import { check, type Update, type DownloadEvent } from '@tauri-apps/plugin-updater';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { isTauriEnv } from './client.js';
-import type { HubEvent, UpdaterOptions, UpdaterState } from './types.js';
+import { compareVersions, isTauriEnv } from './client.js';
+import type { HubEvent, UpdaterOptions, UpdaterState, VersionGateResult } from './types.js';
 
 export interface UpdaterAdapter {
   isTauri: () => boolean;
@@ -34,7 +34,10 @@ const defaultAdapter: UpdaterAdapter = {
  */
 export class HubUpdaterManager {
   private readonly options: Required<
-    Pick<UpdaterOptions, 'appVersion' | 'silentOnClose' | 'initialDelayMs' | 'periodicIntervalMs' | 'closeInstallTimeoutMs'>
+    Pick<
+      UpdaterOptions,
+      'appVersion' | 'silentOnClose' | 'initialDelayMs' | 'periodicIntervalMs' | 'closeInstallTimeoutMs' | 'licensingEnabled' | 'gracePeriodDays'
+    >
   > & { onEvent?: (event: HubEvent) => void };
   private readonly adapter: UpdaterAdapter;
 
@@ -54,6 +57,8 @@ export class HubUpdaterManager {
       initialDelayMs: options.initialDelayMs ?? 3500,
       periodicIntervalMs: options.periodicIntervalMs ?? 30 * 60 * 1000,
       closeInstallTimeoutMs: options.closeInstallTimeoutMs ?? 5000,
+      licensingEnabled: options.licensingEnabled ?? false,
+      gracePeriodDays: options.gracePeriodDays ?? 30,
       onEvent: options.onEvent,
     };
     this.adapter = adapter;
@@ -133,6 +138,100 @@ export class HubUpdaterManager {
       this.unlistenClose();
       this.unlistenClose = null;
     }
+    this.isHookAttached = false;
+  }
+
+  /**
+   * Evaluates version status against latest/min versions.
+   * The 30-day grace period hard lock ONLY applies when `licensingEnabled` is true.
+   */
+  evaluateVersionGate(
+    latestVersion?: string | null,
+    minSupportedVersion?: string | null,
+    storageKey = 'hub_outdated_first_seen',
+  ): VersionGateResult {
+    const current = this.options.appVersion;
+    const latest = latestVersion || current;
+    const minVer = minSupportedVersion || null;
+
+    if (minVer && compareVersions(current, minVer) < 0) {
+      return {
+        isOutdated: true,
+        forceUpdate: true,
+        reason: 'min_version_breached',
+        currentVersion: current,
+        latestVersion: latest,
+        message: `Version ${current} is no longer supported. Update to v${latest} required.`,
+      };
+    }
+
+    if (compareVersions(current, latest) < 0) {
+      if (!this.options.licensingEnabled) {
+        return {
+          isOutdated: true,
+          forceUpdate: false,
+          reason: 'update_available',
+          daysRemaining: null,
+          currentVersion: current,
+          latestVersion: latest,
+          message: `Version ${latest} is available.`,
+        };
+      }
+
+      const graceDays = this.options.gracePeriodDays;
+      let firstSeen: string | null = null;
+      try {
+        firstSeen = typeof localStorage !== 'undefined' ? localStorage.getItem(storageKey) : null;
+        if (!firstSeen && typeof localStorage !== 'undefined') {
+          firstSeen = Date.now().toString();
+          localStorage.setItem(storageKey, firstSeen);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
+      const elapsedDays = firstSeen
+        ? (Date.now() - parseInt(firstSeen, 10)) / (1000 * 60 * 60 * 24)
+        : 0;
+      const daysRemaining = Math.max(0, Math.ceil(graceDays - elapsedDays));
+
+      if (elapsedDays >= graceDays) {
+        return {
+          isOutdated: true,
+          forceUpdate: true,
+          reason: 'grace_period_expired',
+          daysRemaining: 0,
+          currentVersion: current,
+          latestVersion: latest,
+          message: `The ${graceDays}-day grace period for updating to v${latest} has expired. Please update to continue.`,
+        };
+      }
+
+      return {
+        isOutdated: true,
+        forceUpdate: false,
+        reason: 'update_available',
+        daysRemaining,
+        currentVersion: current,
+        latestVersion: latest,
+        message: `A new version (v${latest}) is available. ${daysRemaining} day(s) remaining.`,
+      };
+    }
+
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(storageKey);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    return {
+      isOutdated: false,
+      forceUpdate: false,
+      currentVersion: current,
+      latestVersion: latest,
+    };
   }
 
   async runSilentCheckAndDownload(): Promise<void> {

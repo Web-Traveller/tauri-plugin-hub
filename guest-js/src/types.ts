@@ -105,6 +105,20 @@ export interface UpdaterOptions {
   periodicIntervalMs?: number;
   /** Safety timeout around silent installer on close so window always destroys (default: 5000ms). */
   closeInstallTimeoutMs?: number;
+  /** Whether licensing is enabled; 30-day update grace lock only applies when true (default: false). */
+  licensingEnabled?: boolean;
+  /** Grace period in days before mandatory update lock when licensingEnabled is true (default: 30). */
+  gracePeriodDays?: number;
   /** Optional lifecycle hook. */
   onEvent?: (event: HubEvent) => void;
+}
+
+export interface VersionGateResult {
+  isOutdated: boolean;
+  forceUpdate: boolean;
+  reason?: 'min_version_breached' | 'grace_period_expired' | 'update_available';
+  daysRemaining?: number | null;
+  currentVersion: string;
+  latestVersion: string;
+  message?: string;
 }
